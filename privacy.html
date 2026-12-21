@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Απόρρητο · Μπλόφα!</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:"Fira Sans";font-weight:400;src:url(fonts/fira-sans-greek-400-normal.woff2) format("woff2");unicode-range:U+0370-03FF,U+1F00-1FFF}
+@font-face{font-family:"Fira Sans";font-weight:400;src:url(fonts/fira-sans-latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F}
+:root{color-scheme:light dark}
+body{margin:0;font:17px/1.6 "Fira Sans",system-ui,sans-serif;background:light-dark(#fff,#0b1838);color:light-dark(#10183a,#eef2ff)}
+main{max-width:680px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:34px;line-height:1.1}h2{font-size:21px;margin-top:28px}
+a{color:light-dark(#1450d2,#8fb0ff)}
+.blank{background:light-dark(#fff3c4,#3a3410);padding:0 4px;border-radius:4px}
+</style>
+</head>
+<body>
+<main>
+<p><a href="./">← Πίσω στο παιχνίδι</a></p>
+<h1>Πολιτική απορρήτου</h1>
+<p>Η Μπλόφα! είναι ένα δωρεάν παιχνίδι παρέας. Δεν χρειάζεται εγγραφή, δεν έχει διαφημίσεις, cookies ή εργαλεία παρακολούθησης.</p>
+
+<h2>Ποια δεδομένα χρησιμοποιούνται</h2>
+<ul>
+<li><b>Το όνομα που γράφεις</b> και <b>οι απαντήσεις και οι ψήφοι σου</b> στέλνονται στα κινητά των άλλων παικτών του ίδιου δωματίου, για όσο κρατάει το παιχνίδι. Δεν αποθηκεύονται σε κανέναν διακομιστή.</li>
+<li><b>Στη συσκευή σου</b> κρατάμε (στο localStorage του browser) το όνομά σου, έναν τυχαίο κωδικό παίκτη και, αν είσαι οικοδεσπότης, την κατάσταση του παιχνιδιού, ώστε να συνεχίσεις αν ανανεωθεί η σελίδα. Τα σβήνεις όποτε θέλεις από τις ρυθμίσεις του browser.</li>
+</ul>
+
+<h2>Πώς συνδέονται τα κινητά</h2>
+<p>Τα κινητά συνδέονται απευθείας μεταξύ τους (WebRTC). Για να βρουν το ένα το άλλο χρησιμοποιούνται τρίτες υπηρεσίες, οι οποίες βλέπουν τη διεύθυνση IP της συσκευής σου και έναν τυχαίο κωδικό σύνδεσης, όχι το όνομα ή τις απαντήσεις σου:</p>
+<ul>
+<li>Ο δημόσιος διακομιστής σύνδεσης του έργου PeerJS (0.peerjs.com).</li>
+<li>Διακομιστής STUN της Google (stun.l.google.com), που βοηθά τη συσκευή να βρει τη δημόσια διεύθυνσή της.</li>
+<li>Αν η απευθείας σύνδεση δεν είναι δυνατή, διακομιστές αναμετάδοσης (TURN) του PeerJS μεταφέρουν την κρυπτογραφημένη κίνηση του παιχνιδιού.</li>
+</ul>
+<p>Ο πάροχος φιλοξενίας της ιστοσελίδας μπορεί επίσης να κρατά τυπικά αρχεία καταγραφής (π.χ. διεύθυνση IP, ώρα επίσκεψης).</p>
+
+<h2>Νομική βάση</h2>
+<p>Τα δεδομένα χρησιμοποιούνται μόνο για να λειτουργήσει το παιχνίδι που ζήτησες να παίξεις (άρθρο 6 παρ. 1 στοιχ. β΄ και στ΄ ΓΚΠΔ).</p>
+
+<h2>Τα δικαιώματά σου</h2>
+<p>Έχεις δικαίωμα πρόσβασης, διόρθωσης και διαγραφής, καθώς και δικαίωμα καταγγελίας στην Αρχή Προστασίας Δεδομένων Προσωπικού Χαρακτήρα (dpa.gr).</p>
+
+<h2>Επικοινωνία</h2>
+<p>Υπεύθυνος: <span class="blank">[Νίκος Κούκος]</span> · Email: <span class="blank">[nick_cook@proton.me]</span></p>
+<p style="font-size:15px">Η λίστα τονισμού λέξεων βασίζεται στο FrequencyWords του Hermit Dave (CC BY-SA 4.0).</p>
+<p style="opacity:.7;font-size:15px">Τελευταία ενημέρωση: Δεκέμβριος 2026</p>
+</main>
+</body>
+</html>
