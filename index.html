@@ -71,6 +71,7 @@ main{max-width:600px;margin:0 auto;padding:0 16px 40px}
 .score .plus{color:var(--ok);font-size:14px;margin-inline-start:6px}
 .how{color:#fff;opacity:.92;font-size:15px}
 .how ol{padding-inline-start:20px;margin:6px 0}
+.steps{list-style:none;padding:0;margin:8px 0 12px}.steps li{padding:6px 0;border-bottom:1px solid var(--line);color:var(--mute)}.steps li.sok{color:var(--ink)}.steps li.sno{color:var(--acc)}.steps b{float:inline-end}
 .banner{background:var(--sun);color:#10183a;border-radius:16px;padding:12px 14px;margin-bottom:16px;font-weight:600}
 </style>
 <header>
@@ -180,12 +181,13 @@ function accent(text){
 }
 
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-const LS={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const mkStore=n=>({get(k){try{return JSON.parse(window[n].getItem(k))}catch(e){return null}},set(k,v){try{window[n].setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{window[n].removeItem(k)}catch(e){}}});
+const LS=mkStore('localStorage'),SS=mkStore('sessionStorage');
 const PREFIX='blofa-gr-v1-';
 const str=(v,n)=>typeof v==='string'?v.slice(0,n):'';
 
 let me={id:'',n:'',rc:'',host:false},G=null,P={},lastKey='',joinedAt=0,err='';
-let peer=null,PL={},conns=new Map(),hostConn=null,RS=null,net='idle',notFound=false,retryT=0;
+let peer=null,PL={},conns=new Map(),hostConn=null,RS=null,net='idle',notFound=false,retryT=0,stage='',linkSlow=false,linkT=0,tries=0;
 
 /* ---------- players & state (same shape for host and guests) ---------- */
 function players(){
@@ -204,7 +206,7 @@ function setP(patch){
   else if(hostConn&&hostConn.open)hostConn.send({type:'p',p:patch});
   render();
 }
-function save(){LS.set('blofa.me',me);if(G)LS.set('blofa.g',{G})}
+function save(){LS.set('blofa.me',{n:me.n});SS.set('blofa.s',{id:me.id,rc:me.rc,host:me.host});if(G)SS.set('blofa.g',{G})}
 
 /* ---------- host networking ---------- */
 function broadcast(){
@@ -250,24 +252,30 @@ function startHost(fresh){
 
 /* ---------- guest networking ---------- */
 function startGuest(){
-  stopNet();net='connecting';notFound=false;render();
+  stopNet();net='connecting';notFound=false;stage='broker';render();
   peer=new Peer();
-  peer.on('open',()=>connectToHost());
+  peer.on('open',()=>{stage='search';render();connectToHost()});
   peer.on('disconnected',()=>{setTimeout(()=>{try{peer&&!peer.destroyed&&peer.reconnect()}catch(e){}},2000)});
   peer.on('error',e=>{
-    if(e.type==='peer-unavailable'){notFound=true;net='ok';render();retryT=setTimeout(connectToHost,4000)}
+    if(e.type==='peer-unavailable'){clearTimeout(linkT);notFound=true;linkSlow=false;stage='search';net='ok';render();retryT=setTimeout(connectToHost,4000)}
     else if(e.type==='browser-incompatible'){net='nobrowser';render()}
     else if(['network','server-error','socket-error','socket-closed'].includes(e.type)){net='down';render();retryT=setTimeout(startGuest,5000)}
   });
 }
 function connectToHost(){
   clearTimeout(retryT);if(!peer||peer.destroyed||!me.rc||me.host)return;
-  const c=peer.connect(PREFIX+me.rc,{reliable:true});hostConn=c;
-  c.on('open',()=>{net='ok';notFound=false;c.send({type:'hello',id:me.id,n:me.n,a:P.a||null,v:P.v||null});render()});
+  const c=peer.connect(PREFIX+me.rc,{reliable:true});hostConn=c;tries++;
+  clearTimeout(linkT);linkT=setTimeout(()=>{if(hostConn===c&&!c.open){notFound=false;linkSlow=true;stage='link';render();linkT=setTimeout(()=>{if(hostConn===c&&!c.open){try{c.close()}catch(e){}hostConn=null;connectToHost()}},9000)}},3500);
+  c.on('open',()=>{clearTimeout(linkT);net='ok';notFound=false;linkSlow=false;stage='ok';c.send({type:'hello',id:me.id,n:me.n,a:P.a||null,v:P.v||null});render()});
   c.on('data',d=>{if(d&&d.type==='s'&&d.g&&typeof d.g==='object'){RS=d;render()}});
   c.on('close',()=>{if(hostConn===c){hostConn=null;net='connecting';render();retryT=setTimeout(connectToHost,2500)}});
 }
-function stopNet(){clearTimeout(retryT);try{peer&&peer.destroy()}catch(e){}peer=null;hostConn=null;conns.clear();net='idle'}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden||!me.rc)return;
+  if(me.host){if(!peer||peer.destroyed)startHost(false);else if(peer.disconnected)try{peer.reconnect()}catch(e){}}
+  else{if(!peer||peer.destroyed)startGuest();else if(peer.disconnected)try{peer.reconnect()}catch(e){}else if(!(hostConn&&hostConn.open))connectToHost()}
+});
+function stopNet(){clearTimeout(retryT);clearTimeout(linkT);try{peer&&peer.destroy()}catch(e){}peer=null;hostConn=null;conns.clear();net='idle'}
 
 /* ---------- game logic (host) ---------- */
 const keyOf=g=>g.gid+'.'+g.r;
@@ -312,7 +320,7 @@ function createRoom(){
   joinedAt=Date.now();P=basePres();save();setHash();startHost(true);render();
 }
 function joinRoom(code){me.rc=code;me.host=false;G=null;RS=null;joinedAt=Date.now();P=basePres();save();setHash();startGuest();render()}
-function leave(){stopNet();me.rc='';me.host=false;G=null;RS=null;P={};PL={};LS.del('blofa.g');save();lastKey='';try{history.replaceState(null,'',location.pathname)}catch(e){}render()}
+function leave(){stopNet();me.rc='';me.host=false;G=null;RS=null;P={};PL={};SS.del('blofa.g');save();lastKey='';try{history.replaceState(null,'',location.pathname)}catch(e){}render()}
 function setHash(){try{history.replaceState(null,'',location.pathname+'#'+me.rc)}catch(e){}}
 
 /* ---------- render ---------- */
@@ -328,7 +336,7 @@ function render(){
   $('banner').innerHTML=me.rc&&B?`<div class="banner">${B}</div>`:(me.rc&&net==='connecting'&&g?'<div class="banner">Επανασύνδεση…</div>':'');
   let key;
   if(!me.rc)key='home';
-  else if(!g)key='find'+(notFound?'x':'');
+  else if(!g)key='find';
   else if(g.ph!=='lobby'&&!(me.id in (g.sc||{})))key='locked'+g.gid;
   else{
     const k=keyOf(g);
@@ -354,7 +362,7 @@ function render(){
       html=`<div class="card"><h2>Το παιχνίδι έχει ήδη ξεκινήσει</h2><p>Το δωμάτιο κλειδώνει όσο παίζουν. Μείνε εδώ: μόλις ο οικοδεσπότης ξεκινήσει νέο παιχνίδι, μπαίνεις κι εσύ.</p><button class="alt" data-act="leave">Έξοδος</button></div>`;
     }
     else if(key.startsWith('find')){
-      html=`<div class="card"><h2>Ψάχνουμε το δωμάτιο ${esc(me.rc)}…</h2>${notFound?'<p>Δεν βρέθηκε ακόμα δωμάτιο με αυτόν τον κωδικό. Έλεγξε τον κωδικό, ή βεβαιώσου ότι ο οικοδεσπότης έχει ανοιχτή τη σελίδα. Συνεχίζουμε να ψάχνουμε.</p>':'<p class="mute">Μια στιγμή.</p>'}<button class="alt" data-act="leave">Πίσω</button></div>`;
+      html=`<div class="card"><h2>Ψάχνουμε το δωμάτιο ${esc(me.rc)}…</h2><ol class="steps" id="steps"></ol><p id="findmsg"></p><button class="alt" data-act="leave">Πίσω</button></div>`;
     }
     else if(g.ph==='lobby'){
       html=`<div class="card"><h2>Η παρέα</h2><p class="mute">Στείλε στους φίλους τον σύνδεσμο ή τον κωδικό <b>${esc(me.rc)}</b>.</p>
@@ -391,6 +399,15 @@ function render(){
   if($('err'))$('err').textContent=err;
   const pl=$('plist');
   if(pl&&g){const k=keyOf(g),hid=curHostId();pl.innerHTML=ps.map(p=>{const d=g.ph==='write'?p.a&&p.a.k===k:g.ph==='vote'?p.v&&p.v.k===k:false;return `<li class="${d?'done':''} ${p._me?'me':''}">${esc(p.n||'…')}${p.id===hid?' ★':''}</li>`}).join('')}
+  if($('steps')){
+    const st=[['Σύνδεση με τον διακομιστή',stage==='broker'?(net==='down'?'x':'…'):'✓'],
+      ['Βρέθηκε το δωμάτιο',stage==='broker'?'':notFound?'x':(stage==='link'||stage==='ok')?'✓':'…'],
+      ['Σύνδεση με τον οικοδεσπότη',stage==='link'?'…':stage==='ok'?'✓':'']];
+    $('steps').innerHTML=st.map(([t,s])=>`<li class="s${s==='✓'?'ok':s==='x'?'no':''}">${t} <b>${s==='x'?'✗':s}</b></li>`).join('');
+    $('findmsg').textContent=net==='down'?'Δεν απαντά ο διακομιστής σύνδεσης (0.peerjs.com). Έλεγξε το ίντερνετ, ή μήπως κάποιο φίλτρο/τείχος προστασίας τον μπλοκάρει.'
+      :notFound?'Δεν υπάρχει ανοιχτό δωμάτιο με αυτόν τον κωδικό. Έλεγξε τον κωδικό και ότι ο οικοδεσπότης έχει τη σελίδα ανοιχτή μπροστά του (όχι κλειδωμένο κινητό). Συνεχίζουμε να ψάχνουμε.'
+      :linkSlow?'Το δωμάτιο βρέθηκε, αλλά οι δύο συσκευές δυσκολεύονται να συνδεθούν. Ξαναδοκιμάζουμε (προσπάθεια '+tries+'). Αν δεν περνάει, δοκίμασε άλλο δίκτυο, π.χ. δεδομένα κινητού αντί για Wi-Fi.':'';
+  }
   if($('catsinfo')&&g)$('catsinfo').textContent=`${g.R} γύροι · ${g.cats.map(i=>BANK[i]?.t).filter(Boolean).join(', ')}`;
 }
 
@@ -433,9 +450,9 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const m={ans:'
 
 /* ---------- boot ---------- */
 (function boot(){
-  Object.assign(me,LS.get('blofa.me')||{});
+  me.n=(LS.get('blofa.me')||{}).n||'';Object.assign(me,SS.get('blofa.s')||{});
   if(!me.id)me.id=rid(8).toLowerCase();
-  const sg=(LS.get('blofa.g')||{}).G;
+  const sg=(SS.get('blofa.g')||{}).G;
   const hc=CODE_RE.test(cleanCode(location.hash.slice(1)))?cleanCode(location.hash.slice(1)):'';
   if(hc&&hc!==me.rc){me.rc='';me.host=false}
   if(me.rc&&typeof Peer==='function'){
