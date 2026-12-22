@@ -84,6 +84,7 @@ main{max-width:600px;margin:0 auto;padding:0 16px 40px}
   <div id="screen"><div class="card"><h2>Φόρτωση…</h2></div></div>
 <footer style="text-align:center;padding:10px 16px 30px;color:#fff;opacity:.85;font-size:14px"><a href="privacy.html" style="color:#fff">Απόρρητο</a> · Δεν αποθηκεύουμε τίποτα. Χωρίς εγγραφή.</footer>
 </main>
+<script src="config.js"></script>
 <script src="js/peerjs.min.js"></script>
 <script>
 {
@@ -184,6 +185,17 @@ const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(M
 const mkStore=n=>({get(k){try{return JSON.parse(window[n].getItem(k))}catch(e){return null}},set(k,v){try{window[n].setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{window[n].removeItem(k)}catch(e){}}});
 const LS=mkStore('localStorage'),SS=mkStore('sessionStorage');
 const PREFIX='blofa-gr-v1-';
+/* connection helpers: free STUN servers, PeerJS's relay, and your own relay (TURN) if set in config.js */
+const BASE_ICE=[{urls:['stun:stun.cloudflare.com:3478','stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']},{urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}];
+let iceP=null,gen=0;
+function getIce(){
+  if(iceP)return iceP;
+  const url=String(window.BLOFA_TURN_URL||'').trim();
+  if(!/^https:\/\//.test(url))return iceP=Promise.resolve(BASE_ICE);
+  const ctl=new AbortController();setTimeout(()=>ctl.abort(),5000);
+  return iceP=fetch(url,{signal:ctl.signal}).then(r=>r.ok?r.json():[]).then(x=>Array.isArray(x)&&x.length?[...x,...BASE_ICE]:BASE_ICE).catch(()=>BASE_ICE);
+}
+function newPeer(id,cb){const my=++gen;getIce().then(ice=>{if(my!==gen)return;peer=id?new Peer(id,{config:{iceServers:ice}}):new Peer({config:{iceServers:ice}});cb(peer)})}
 const str=(v,n)=>typeof v==='string'?v.slice(0,n):'';
 
 let me={id:'',n:'',rc:'',host:false},G=null,P={},lastKey='',joinedAt=0,err='';
@@ -234,7 +246,7 @@ function applyPatch(id,p){
 }
 function startHost(fresh){
   stopNet();net='connecting';render();
-  peer=new Peer(PREFIX+me.rc);
+  newPeer(PREFIX+me.rc,peer=>{
   peer.on('open',()=>{net='ok';render()});
   peer.on('connection',conn=>{
     conn.on('data',d=>onHostData(conn,d));
@@ -248,18 +260,20 @@ function startHost(fresh){
     }else if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'||e.type==='socket-closed'){net='down';render();retryT=setTimeout(()=>startHost(false),5000)}
     else if(e.type==='browser-incompatible'){net='nobrowser';render()}
   });
+  });
 }
 
 /* ---------- guest networking ---------- */
 function startGuest(){
   stopNet();net='connecting';notFound=false;stage='broker';render();
-  peer=new Peer();
+  newPeer(null,peer=>{
   peer.on('open',()=>{stage='search';render();connectToHost()});
   peer.on('disconnected',()=>{setTimeout(()=>{try{peer&&!peer.destroyed&&peer.reconnect()}catch(e){}},2000)});
   peer.on('error',e=>{
     if(e.type==='peer-unavailable'){clearTimeout(linkT);notFound=true;linkSlow=false;stage='search';net='ok';render();retryT=setTimeout(connectToHost,4000)}
     else if(e.type==='browser-incompatible'){net='nobrowser';render()}
     else if(['network','server-error','socket-error','socket-closed'].includes(e.type)){net='down';render();retryT=setTimeout(startGuest,5000)}
+  });
   });
 }
 function connectToHost(){
@@ -275,7 +289,7 @@ document.addEventListener('visibilitychange',()=>{
   if(me.host){if(!peer||peer.destroyed)startHost(false);else if(peer.disconnected)try{peer.reconnect()}catch(e){}}
   else{if(!peer||peer.destroyed)startGuest();else if(peer.disconnected)try{peer.reconnect()}catch(e){}else if(!(hostConn&&hostConn.open))connectToHost()}
 });
-function stopNet(){clearTimeout(retryT);clearTimeout(linkT);try{peer&&peer.destroy()}catch(e){}peer=null;hostConn=null;conns.clear();net='idle'}
+function stopNet(){gen++;clearTimeout(retryT);clearTimeout(linkT);try{peer&&peer.destroy()}catch(e){}peer=null;hostConn=null;conns.clear();net='idle'}
 
 /* ---------- game logic (host) ---------- */
 const keyOf=g=>g.gid+'.'+g.r;
