@@ -63,6 +63,8 @@ main{max-width:600px;margin:0 auto;padding:0 16px 40px}
 .rev{border:2px solid var(--line);border-radius:16px;padding:12px 14px;margin-bottom:10px}
 .rev.truth{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,transparent)}
 .rev b{font-size:18px}
+.punk{background:var(--acc);color:#fff;border-radius:20px;padding:16px 18px;margin-bottom:12px;font-weight:800;font-size:21px;line-height:1.25;box-shadow:0 8px 0 rgba(0,0,0,.18)}
+.punk.win{background:var(--sun);color:#10183a}
 .score{display:grid;grid-template-columns:2em minmax(0,1fr) auto;gap:6px 10px;align-items:center;margin:0}
 .score .bar{grid-column:2/4;height:8px;border-radius:9px;background:var(--line);overflow:hidden;margin-top:-4px}
 .score .bar i{display:block;height:100%;background:var(--acc)}
@@ -180,6 +182,8 @@ function accent(text){
     return [...hit].map((ch,i)=>wc[i]!==lc[i]?ch.toUpperCase():ch).join('');
   });
 }
+/* every answer shown the same way: lowercase, no ending punctuation, accents added */
+const tidy=t=>accent(String(t||'').toLowerCase().replace(/\s+/g,' ').replace(/[\s.!;·,]+$/,'').trim());
 
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const mkStore=n=>({get(k){try{return JSON.parse(window[n].getItem(k))}catch(e){return null}},set(k,v){try{window[n].setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{window[n].removeItem(k)}catch(e){}}});
@@ -318,8 +322,8 @@ function startGame(){G.gid=rid(3);G.r=0;G.u=[];G.sc={};for(const p of players())
 function toVote(){
   if(G.ph!=='write')return;
   const k=keyOf(G),{cat,truth}=qOf(G),groups=new Map();
-  for(const p of players()){if(!(p.a&&p.a.k===k))continue;const t=String(p.a.t||'').slice(0,40).trim();if(!t)continue;const nk=norm(t);if(cat.truth&&nk===norm(truth))continue;const g=groups.get(nk);if(g)g.w.push(p.id);else groups.set(nk,{t,w:[p.id],v:[]})}
-  const o=[...groups.values()];if(cat.truth)o.push({t:truth,w:[],v:[]});
+  for(const p of players()){if(!(p.a&&p.a.k===k))continue;const t=tidy(String(p.a.t||'').slice(0,40));if(!t)continue;const nk=norm(t);if(cat.truth&&nk===norm(truth))continue;const g=groups.get(nk);if(g)g.w.push(p.id);else groups.set(nk,{t,w:[p.id],v:[]})}
+  const o=[...groups.values()];if(cat.truth)o.push({t:tidy(truth),w:[],v:[]});
   G.o=shuffle(o);G.ph='vote';pub();
 }
 function toReveal(){
@@ -402,7 +406,14 @@ function render(){
     }
     else if(g.ph==='reveal'){
       const {cat,text}=qOf(g),order=g.o.slice().sort((a,b)=>(a.w.length?0:1)-(b.w.length?0:1)||b.v.length-a.v.length);
-      html=`<div class="card"><span class="tag">Γύρος ${g.r}/${g.R} · Αποτελέσματα</span><p class="q">${esc(text)}</p>${order.map(o=>{const tr=cat.truth&&!o.w.length;return `<div class="rev ${tr?'truth':''}"><b>${esc(o.t)}</b><div class="mute">${tr?'✔ Η αλήθεια':'Μπλόφα του/της '+esc(o.w.map(id=>nameOf(g,id)).join(', '))}</div><div>${o.v.length?'Την διάλεξαν: '+esc(o.v.map(id=>nameOf(g,id)).join(', ')):'<span class="mute">Κανείς δεν την διάλεξε</span>'}</div></div>`}).join('')}</div>
+      let punk='';
+      if(cat.truth){
+        const fooled=g.o.find(o=>o.w.length&&o.v.includes(me.id)),mine=g.o.find(o=>o.w.includes(me.id));
+        if(fooled){const ws=fooled.w.map(id=>nameOf(g,id));punk+=`<div class="punk">Σε κορόιδεψε ${ws.length>1?'οι':'ο'} ${esc(ws.join(' και '))} ρε ντουγάνι!</div>`}
+        if(mine&&mine.v.length)punk+=`<div class="punk win">Κορόιδεψες ${esc(mine.v.map(id=>nameOf(g,id)).join(', '))}! +${mine.v.length}</div>`;
+        else if(!fooled&&g.o.some(o=>!o.w.length&&o.v.includes(me.id)))punk+=`<div class="punk win">Βρήκες την αλήθεια! +2</div>`;
+      }
+      html=punk+`<div class="card"><span class="tag">Γύρος ${g.r}/${g.R} · Αποτελέσματα</span><p class="q">${esc(text)}</p>${order.map(o=>{const tr=cat.truth&&!o.w.length;return `<div class="rev ${tr?'truth':''}"><b>${esc(o.t)}</b><div class="mute">${tr?'✔ Η αλήθεια':'Μπλόφα του/της '+esc(o.w.map(id=>nameOf(g,id)).join(', '))}</div><div>${o.v.length?'Την διάλεξαν: '+esc(o.v.map(id=>nameOf(g,id)).join(', ')):'<span class="mute">Κανείς δεν την διάλεξε</span>'}</div></div>`}).join('')}</div>
       <div class="card"><h2>Βαθμολογία</h2>${scoreHTML(g)}${me.host?`<button data-act="next" style="width:100%;margin-top:16px">${g.r>=g.R?'Τελικά αποτελέσματα':'Επόμενος γύρος'}</button>`:'<p class="mute">Ο οικοδεσπότης θα πάει στον επόμενο γύρο.</p>'}</div>`;
     }
     else if(g.ph==='end'){
@@ -446,7 +457,7 @@ document.addEventListener('click',e=>{
   }
   else if(a==='start'){if(players().length<2){err='Χρειάζονται τουλάχιστον 2 παίκτες (καλύτερα 3+).';render();return}startGame()}
   else if(a==='answer'){
-    const g=curG(),t=accent($('ans').value.trim()).slice(0,40),{cat,truth}=qOf(g);
+    const g=curG(),t=tidy($('ans').value).slice(0,40),{cat,truth}=qOf(g);
     if(!t){err='Γράψε κάτι!';render();return}
     if(cat.truth&&norm(t)===norm(truth)){err='Μπράβο, το βρήκες! Γράψε όμως μια ψεύτικη απάντηση.';render();return}
     setP({a:{k:keyOf(g),t}});
