@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Έλεγχος σύνδεσης · Μπλόφα!</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:"Fira Sans";font-weight:400;src:url(fonts/fira-sans-greek-400-normal.woff2) format("woff2");unicode-range:U+0370-03FF,U+1F00-1FFF}
+@font-face{font-family:"Fira Sans";font-weight:400;src:url(fonts/fira-sans-latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F}
+@font-face{font-family:"Fira Sans";font-weight:800;src:url(fonts/fira-sans-greek-800-normal.woff2) format("woff2");unicode-range:U+0370-03FF,U+1F00-1FFF}
+@font-face{font-family:"Fira Sans";font-weight:800;src:url(fonts/fira-sans-latin-800-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F}
+:root{color-scheme:light dark;--bg:light-dark(#1450d2,#0b1838);--card:light-dark(#fff,#15244a);--ink:light-dark(#10183a,#eef2ff);--mute:light-dark(#5a6488,#a9b4d8);--line:light-dark(#e3e8f6,#26386a);--acc:#ff5a3c;--ok:light-dark(#0f7a4a,#5fe0a0)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Fira Sans",system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:20px 16px 50px}
+h1{color:#fff;font-size:30px;margin:6px 0 4px}.lead{color:#fff;margin:0 0 16px}
+.card{background:var(--card);border-radius:20px;padding:18px;margin-bottom:14px}
+button,input{font:inherit;font-size:16px;min-height:46px;border-radius:12px}
+button{border:0;background:var(--acc);color:#fff;font-weight:800;padding:8px 16px;cursor:pointer}
+button.alt{background:transparent;color:var(--ink);border:2px solid var(--line)}
+input{border:2px solid var(--line);padding:8px 12px;background:var(--card);color:var(--ink);text-transform:uppercase;width:9em}
+:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
+ul{list-style:none;padding:0;margin:0}
+li{display:grid;grid-template-columns:1.6em minmax(0,1fr);gap:4px 8px;padding:9px 0;border-bottom:1px solid var(--line)}
+li .d{grid-column:2;color:var(--mute);font-size:14px;overflow-wrap:anywhere}
+.ok{color:var(--ok)}.no{color:var(--acc)}.wait{color:var(--mute)}
+textarea{width:100%;min-height:180px;font:13px/1.4 ui-monospace,monospace;border:2px solid var(--line);border-radius:12px;padding:10px;background:var(--card);color:var(--ink)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+a{color:#fff}
+</style>
+</head>
+<body>
+<main>
+<p><a href="./">← Πίσω στο παιχνίδι</a></p>
+<h1>Έλεγχος σύνδεσης</h1>
+<p class="lead">Τρέξε τον έλεγχο σε κάθε συσκευή που δεν συνδέεται και στείλε την αναφορά.</p>
+
+<div class="card">
+  <div class="row"><button id="run">Ξεκίνα τον έλεγχο</button><span class="wait" id="state"></span></div>
+  <ul id="list" style="margin-top:10px"></ul>
+</div>
+
+<div class="card">
+  <b>Υπάρχει το δωμάτιο;</b>
+  <p class="wait" style="margin:4px 0 10px">Άνοιξε δωμάτιο σε άλλη συσκευή, γράψε τον κωδικό εδώ και πάτα Έλεγχος.</p>
+  <div class="row"><input id="code" maxlength="8" placeholder="KM4TZ7" autocomplete="off"><button class="alt" id="room">Έλεγχος</button></div>
+  <ul id="rlist" style="margin-top:10px"></ul>
+</div>
+
+<div class="card">
+  <b>Αναφορά</b>
+  <textarea id="rep" readonly></textarea>
+  <div class="row" style="margin-top:8px"><button class="alt" id="copy">Αντιγραφή</button><span class="wait" id="cmsg"></span></div>
+</div>
+</main>
+<script src="config.js"></script>
+<script src="js/peerjs.min.js"></script>
+<script>
+{
+const PREFIX='blofa-gr-v1-';
+const BASE_ICE=[{urls:['stun:stun.cloudflare.com:3478','stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']},{urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}];
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const R=[];let RR=[];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const withTimeout=(p,ms,label)=>Promise.race([p,new Promise((_,j)=>setTimeout(()=>j(new Error(label||'timeout')),ms))]);
+
+function draw(){
+  const li=r=>`<li><span class="${r.s==='ok'?'ok':r.s==='no'?'no':'wait'}">${r.s==='ok'?'✓':r.s==='no'?'✗':r.s==='warn'?'!':'…'}</span><span>${esc(r.t)}</span>${r.d?`<span class="d">${esc(r.d)}</span>`:''}</li>`;
+  $('list').innerHTML=R.map(li).join('');$('rlist').innerHTML=RR.map(li).join('');
+  $('rep').value=['Μπλόφα! έλεγχος '+new Date().toLocaleString('el-GR'),location.href,navigator.userAgent,'',...R.map(r=>`[${r.s}] ${r.t}${r.d?' — '+r.d:''}`),...(RR.length?['','Δωμάτιο:',...RR.map(r=>`[${r.s}] ${r.t}${r.d?' — '+r.d:''}`)]:[])].join('\n');
+}
+function step(t){const r={t,s:'wait',d:''};R.push(r);draw();return r}
+const done=(r,s,d)=>{r.s=s;if(d!=null)r.d=String(d);draw()};
+const safeUrls=list=>list.map(s=>[].concat(s.urls||s.url||[]).join(', ')).join(' | ');
+
+async function loadIce(){
+  const url=String(window.BLOFA_TURN_URL||'').trim();
+  if(!url)return{ice:BASE_ICE,own:null,msg:'κενό (χρησιμοποιείται μόνο ο δημόσιος relay του PeerJS)'};
+  if(!/^https:\/\//.test(url))return{ice:BASE_ICE,own:null,msg:'λάθος μορφή: πρέπει να ξεκινά με https://',bad:true};
+  try{
+    const r=await withTimeout(fetch(url),8000,'δεν απάντησε σε 8 δευτερόλεπτα');
+    const txt=await r.text();let x=null;try{x=JSON.parse(txt)}catch(e){}
+    if(!r.ok)return{ice:BASE_ICE,own:null,msg:'HTTP '+r.status+': '+txt.slice(0,120),bad:true};
+    if(!Array.isArray(x)||!x.length)return{ice:BASE_ICE,own:null,msg:'η απάντηση δεν είναι λίστα διακομιστών: '+txt.slice(0,120),bad:true};
+    return{ice:[...x,...BASE_ICE],own:x,msg:x.length+' διακομιστές: '+safeUrls(x)};
+  }catch(e){return{ice:BASE_ICE,own:null,msg:'σφάλμα: '+e.message,bad:true}}
+}
+async function gather(servers,policy){
+  const pc=new RTCPeerConnection({iceServers:servers,iceTransportPolicy:policy||'all'});
+  const types={host:0,srflx:0,relay:0,prflx:0};const errs=[];
+  pc.createDataChannel('t');
+  pc.onicecandidate=e=>{if(e.candidate&&e.candidate.candidate){const m=/ typ (\w+)/.exec(e.candidate.candidate);if(m)types[m[1]]=(types[m[1]]||0)+1}};
+  pc.onicecandidateerror=e=>{errs.push((e.url||'')+' '+(e.errorCode||'')+' '+(e.errorText||''))};
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise(res=>{const t=setTimeout(res,7000);pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);res()}}});
+  pc.close();return{types,errs};
+}
+function openPeer(id,ice){return new Promise((res,rej)=>{const p=id?new Peer(id,{config:{iceServers:ice}}):new Peer({config:{iceServers:ice}});p.on('open',()=>res(p));p.on('error',e=>rej(Object.assign(new Error(e.type+': '+e.message),{peer:p})))})}
+async function loopback(ice,policy){
+  const cfg=policy?ice:ice;let A,B;
+  try{
+    A=await withTimeout(openPeer('blofa-test-'+Math.random().toString(36).slice(2,10),ice),12000,'ο διακομιστής δεν απάντησε');
+    B=await withTimeout(openPeer(null,ice),12000,'ο διακομιστής δεν απάντησε');
+    if(policy){A.options.config.iceTransportPolicy='relay';B.options.config.iceTransportPolicy='relay'}
+    const got=new Promise(res=>A.on('connection',c=>c.on('data',d=>{c.send(d)})));
+    const c=B.connect(A.id,{reliable:true});
+    await withTimeout(new Promise((res,rej)=>{c.on('open',res);c.on('error',e=>rej(new Error(String(e&&e.type||e))));B.on('error',e=>rej(new Error(e.type)))}),15000,'το κανάλι δεν άνοιξε σε 15 δευτερόλεπτα');
+    const t0=performance.now();
+    await withTimeout(new Promise(res=>{c.on('data',res);c.send('ping')}),8000,'δεν ήρθε απάντηση');
+    return Math.round(performance.now()-t0);
+  }finally{try{A&&A.destroy()}catch(e){}try{B&&B.destroy()}catch(e){}}
+}
+
+let running=false;
+$('run').onclick=async()=>{
+  if(running)return;running=true;R.length=0;$('run').disabled=true;$('state').textContent='Τρέχει… (περίπου 1 λεπτό)';
+  let s=step('Browser');
+  const rtc=typeof RTCPeerConnection==='function';
+  done(s,isSecureContext&&rtc&&typeof Peer==='function'?'ok':'no',`https: ${isSecureContext?'ναι':'ΟΧΙ'} · WebRTC: ${rtc?'ναι':'ΟΧΙ (μπλοκαρισμένο ή μη υποστηριζόμενο)'} · PeerJS: ${typeof Peer==='function'?'φορτώθηκε':'ΔΕΝ φορτώθηκε'}`);
+  if(!rtc||typeof Peer!=='function'){finish();return}
+  s=step('config.js (relay)');const ic=await loadIce();done(s,ic.bad?'no':ic.own?'ok':'warn',ic.msg);
+  s=step('Διακομιστής σύνδεσης (0.peerjs.com)');
+  try{const p=await withTimeout(openPeer(null,ic.ice),12000,'δεν απάντησε σε 12 δευτερόλεπτα');done(s,'ok','συνδέθηκε');p.destroy()}catch(e){done(s,'no',e.message)}
+  s=step('Δημόσια διεύθυνση (STUN)');
+  try{const g=await gather([{urls:['stun:stun.cloudflare.com:3478','stun:stun.l.google.com:19302']}]);done(s,g.types.srflx?'ok':'no',`host ${g.types.host}, srflx ${g.types.srflx}`+(g.errs.length?' · '+g.errs.slice(0,2).join(' / '):''))}catch(e){done(s,'no',e.message)}
+  s=step('Relay του PeerJS (TURN)');
+  try{const g=await gather([BASE_ICE[1]],'relay');done(s,g.types.relay?'ok':'no',`relay ${g.types.relay}`+(g.errs.length?' · '+g.errs.slice(0,2).join(' / '):''))}catch(e){done(s,'no',e.message)}
+  if(ic.own){s=step('Δικός σου relay (config.js)');
+    try{const g=await gather(ic.own,'relay');done(s,g.types.relay?'ok':'no',`relay ${g.types.relay}`+(g.errs.length?' · '+g.errs.slice(0,2).join(' / '):''))}catch(e){done(s,'no',e.message)}}
+  s=step('Δοκιμαστική σύνδεση μέσα σε αυτή τη συσκευή');
+  try{const ms=await loopback(ic.ice);done(s,'ok','πέτυχε σε '+ms+' ms')}catch(e){done(s,'no',e.message)}
+  s=step('Δοκιμαστική σύνδεση μόνο μέσω relay');
+  try{const ms=await loopback(ic.ice,'relay');done(s,'ok','πέτυχε σε '+ms+' ms')}catch(e){done(s,'no',e.message)}
+  finish();
+};
+function finish(){running=false;$('run').disabled=false;$('state').textContent='Τέλος. Αντέγραψε την αναφορά.';draw()}
+
+const GRL={'Α':'A','Β':'B','Ε':'E','Η':'H','Κ':'K','Μ':'M','Ν':'N','Ρ':'P','Τ':'T','Χ':'X','Υ':'Y','Ζ':'Z','Ι':'I','Ο':'O'};
+const cleanCode=s=>[...String(s||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')].map(c=>GRL[c]||c).join('').replace(/[^A-Z0-9]/g,'');
+$('room').onclick=async()=>{
+  const code=cleanCode($('code').value);RR=[];
+  const add=(t,s,d)=>{RR.push({t,s,d});draw()};
+  if(!/^[A-Z]{2}[0-9][A-Z]{2}[0-9]$/.test(code)){add('Κωδικός '+code,'no','λάθος μορφή');return}
+  $('room').disabled=true;const ic=await loadIce();let p;
+  try{
+    p=await withTimeout(openPeer(null,ic.ice),12000,'ο διακομιστής δεν απάντησε');add('Διακομιστής','ok','');
+    const c=p.connect(PREFIX+code,{reliable:true});
+    const r=await withTimeout(new Promise((res,rej)=>{c.on('open',()=>res('open'));p.on('error',e=>rej(new Error(e.type)))}),15000,'link-timeout');
+    add('Δωμάτιο '+code,'ok','βρέθηκε και συνδέθηκε');
+    c.send({type:'ping'});
+  }catch(e){
+    if(/peer-unavailable/.test(e.message))add('Δωμάτιο '+code,'no','ΔΕΝ υπάρχει στον διακομιστή: η σελίδα του οικοδεσπότη δεν είναι ανοιχτή/συνδεδεμένη');
+    else if(e.message==='link-timeout')add('Δωμάτιο '+code,'no','βρέθηκε, αλλά η σύνδεση με τον οικοδεσπότη δεν άνοιξε (δίκτυο)');
+    else add('Δωμάτιο '+code,'no',e.message);
+  }finally{setTimeout(()=>{try{p&&p.destroy()}catch(e){}},500);$('room').disabled=false}
+};
+$('copy').onclick=()=>{navigator.clipboard?.writeText($('rep').value).then(()=>$('cmsg').textContent='Αντιγράφηκε.',()=>{$('rep').select();$('cmsg').textContent='Πάτα παρατεταμένα για αντιγραφή.'})};
+draw();
+}
+</script>
+</body>
+</html>

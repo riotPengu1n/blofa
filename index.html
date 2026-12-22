@@ -195,7 +195,8 @@ function getIce(){
   const ctl=new AbortController();setTimeout(()=>ctl.abort(),5000);
   return iceP=fetch(url,{signal:ctl.signal}).then(r=>r.ok?r.json():[]).then(x=>Array.isArray(x)&&x.length?[...x,...BASE_ICE]:BASE_ICE).catch(()=>BASE_ICE);
 }
-function newPeer(id,cb){const my=++gen;getIce().then(ice=>{if(my!==gen)return;peer=id?new Peer(id,{config:{iceServers:ice}}):new Peer({config:{iceServers:ice}});cb(peer)})}
+const LOG=[];const log=t=>{LOG.push(new Date().toTimeString().slice(0,8)+' '+t);if(LOG.length>30)LOG.shift()};
+function newPeer(id,cb){const my=++gen;getIce().then(ice=>{if(my!==gen)return;log((id?'host ':'guest ')+'peer start, ice '+ice.length);peer=id?new Peer(id,{config:{iceServers:ice}}):new Peer({config:{iceServers:ice}});peer.on('open',x=>log('server ok '+x));peer.on('error',e=>log('error '+e.type));peer.on('disconnected',()=>log('server disconnected'));cb(peer)})}
 const str=(v,n)=>typeof v==='string'?v.slice(0,n):'';
 
 let me={id:'',n:'',rc:'',host:false},G=null,P={},lastKey='',joinedAt=0,err='';
@@ -376,10 +377,10 @@ function render(){
       html=`<div class="card"><h2>Το παιχνίδι έχει ήδη ξεκινήσει</h2><p>Το δωμάτιο κλειδώνει όσο παίζουν. Μείνε εδώ: μόλις ο οικοδεσπότης ξεκινήσει νέο παιχνίδι, μπαίνεις κι εσύ.</p><button class="alt" data-act="leave">Έξοδος</button></div>`;
     }
     else if(key.startsWith('find')){
-      html=`<div class="card"><h2>Ψάχνουμε το δωμάτιο ${esc(me.rc)}…</h2><ol class="steps" id="steps"></ol><p id="findmsg"></p><button class="alt" data-act="leave">Πίσω</button></div>`;
+      html=`<div class="card"><h2>Ψάχνουμε το δωμάτιο ${esc(me.rc)}…</h2><ol class="steps" id="steps"></ol><p id="findmsg"></p><button class="alt" data-act="leave">Πίσω</button><p class="mute"><a href="test.html" style="color:inherit">Έλεγχος σύνδεσης</a></p><details><summary class="mute">Λεπτομέρειες</summary><pre id="log" style="font-size:12px;white-space:pre-wrap"></pre></details></div>`;
     }
     else if(g.ph==='lobby'){
-      html=`<div class="card"><h2>Η παρέα</h2><p class="mute">Στείλε στους φίλους τον σύνδεσμο ή τον κωδικό <b>${esc(me.rc)}</b>.</p>
+      html=`<div class="card"><h2>Η παρέα</h2><p class="mute">Στείλε στους φίλους τον σύνδεσμο ή τον κωδικό <b>${esc(me.rc)}</b>.</p>${me.host?'<p id="hoststat" class="mute"></p>':''}
       <div class="row" style="margin:8px 0"><button class="alt" data-act="share">Στείλε σύνδεσμο</button></div><p class="mute" id="sharemsg"></p><ul class="chips" id="plist"></ul><p class="mute">🔒 Το δωμάτιο κλειδώνει μόλις ξεκινήσει το παιχνίδι.</p></div>`+
       (me.host?`<div class="card"><h2>Ρυθμίσεις</h2>${BANK.map((c,i)=>`<label class="cat"><input type="checkbox" data-cat="${i}" ${g.cats.includes(i)?'checked':''}> ${esc(c.t)}</label>`).join('')}
         <label class="cat" style="border:0">Γύροι <select id="rounds" style="width:auto;margin-inline-start:auto">${[5,7,10,15].map(n=>`<option ${n===g.R?'selected':''}>${n}</option>`).join('')}</select></label>
@@ -422,6 +423,8 @@ function render(){
       :notFound?'Δεν υπάρχει ανοιχτό δωμάτιο με αυτόν τον κωδικό. Έλεγξε τον κωδικό και ότι ο οικοδεσπότης έχει τη σελίδα ανοιχτή μπροστά του (όχι κλειδωμένο κινητό). Συνεχίζουμε να ψάχνουμε.'
       :linkSlow?'Το δωμάτιο βρέθηκε, αλλά οι δύο συσκευές δυσκολεύονται να συνδεθούν. Ξαναδοκιμάζουμε (προσπάθεια '+tries+'). Αν δεν περνάει, δοκίμασε άλλο δίκτυο, π.χ. δεδομένα κινητού αντί για Wi-Fi.':'';
   }
+  if($('log'))$('log').textContent=LOG.join('\n');
+  if($('hoststat'))$('hoststat').innerHTML=net==='ok'?'🟢 Το δωμάτιο είναι ανοιχτό για σύνδεση.':net==='down'?'🔴 Χωρίς σύνδεση με τον διακομιστή. Ξαναδοκιμάζουμε… <a href="test.html" style="color:inherit">Έλεγχος σύνδεσης</a>':'🟡 Άνοιγμα δωματίου…';
   if($('catsinfo')&&g)$('catsinfo').textContent=`${g.R} γύροι · ${g.cats.map(i=>BANK[i]?.t).filter(Boolean).join(', ')}`;
 }
 
